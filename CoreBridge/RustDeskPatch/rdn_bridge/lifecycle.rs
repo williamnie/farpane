@@ -32,6 +32,7 @@ pub unsafe extern "C" fn rdn_client_create(
         remote_audio_enabled: AtomicBool::new(true),
         input_allowed: AtomicBool::new(false),
         peer_is_macos: AtomicBool::new(false),
+        peer_cursor_premultiplied: AtomicBool::new(false),
         receive_clipboard_text: AtomicBool::new(false),
         send_clipboard_text: AtomicBool::new(false),
         receive_clipboard_rich_text: AtomicBool::new(false),
@@ -139,6 +140,10 @@ pub unsafe extern "C" fn rdn_client_connect(
         .store(true, Ordering::Release);
     client.shared.input_allowed.store(false, Ordering::Release);
     client.shared.peer_is_macos.store(false, Ordering::Release);
+    client
+        .shared
+        .peer_cursor_premultiplied
+        .store(false, Ordering::Release);
     client
         .shared
         .receive_clipboard_text

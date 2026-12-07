@@ -38,6 +38,7 @@ impl Default for BridgeUi {
                 remote_keyboard_enabled: AtomicBool::new(true),
                 remote_audio_enabled: AtomicBool::new(true),
                 peer_is_macos: AtomicBool::new(false),
+                peer_cursor_premultiplied: AtomicBool::new(false),
                 input_allowed: AtomicBool::new(false),
                 receive_clipboard_text: AtomicBool::new(false),
                 send_clipboard_text: AtomicBool::new(false),
@@ -201,6 +202,11 @@ impl InvokeUiSession for BridgeUi {
         self.shared
             .peer_is_macos
             .store(peer_info.platform == "Mac OS", Ordering::Release);
+        // Linux peers send premultiplied cursor RGBA; macOS peers send straight alpha.
+        self.shared.peer_cursor_premultiplied.store(
+            peer_info.platform.eq_ignore_ascii_case("linux"),
+            Ordering::Release,
+        );
         self.shared.emit_macos_desktop_shortcuts_permission();
         *self.shared.scroll.lock().unwrap() = NativeScrollState {
             linux: peer_info.platform == "Linux",

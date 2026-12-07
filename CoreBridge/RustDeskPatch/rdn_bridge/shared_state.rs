@@ -13,6 +13,7 @@ struct BridgeShared {
     remote_keyboard_enabled: AtomicBool,
     remote_audio_enabled: AtomicBool,
     peer_is_macos: AtomicBool,
+    peer_cursor_premultiplied: AtomicBool,
     input_allowed: AtomicBool,
     receive_clipboard_text: AtomicBool,
     send_clipboard_text: AtomicBool,
@@ -610,7 +611,8 @@ impl BridgeShared {
     }
 
     fn emit_cursor_shape(&self, cursor: &CursorData) {
-        let Some(rgba) = native_viewer_cursor_rgba(cursor) else {
+        let premultiplied = self.peer_cursor_premultiplied.load(Ordering::Acquire);
+        let Some(rgba) = native_viewer_cursor_rgba(cursor, premultiplied) else {
             return;
         };
         self.emit_cursor(

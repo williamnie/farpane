@@ -129,10 +129,11 @@ pub struct RDNCursorEvent {
     embedded: bool,
 }
 
-/// Decoded RGBA bytes of a peer cursor shape, or `None` when the shape is
-/// malformed. Upstream peers zstd-compress `colors`; raw bytes of exactly the
-/// expected size are accepted as well.
-fn native_viewer_cursor_rgba(cursor: &CursorData) -> Option<Vec<u8>> {
+/// Decoded straight-alpha RGBA bytes of a peer cursor shape, or `None` when the
+/// shape is malformed. Upstream peers zstd-compress `colors`; raw bytes of
+/// exactly the expected size are accepted as well. `premultiplied` peers
+/// (Linux) are converted to straight alpha.
+fn native_viewer_cursor_rgba(cursor: &CursorData, premultiplied: bool) -> Option<Vec<u8>> {
     if cursor.width <= 0
         || cursor.height <= 0
         || cursor.width > MAX_CURSOR_DIMENSION
@@ -141,11 +142,22 @@ fn native_viewer_cursor_rgba(cursor: &CursorData) -> Option<Vec<u8>> {
         return None;
     }
     let expected = cursor.width as usize * cursor.height as usize * 4;
-    match hbb_common::compress::decompress_with_limit(&cursor.colors, expected) {
-        Ok(rgba) if rgba.len() == expected => Some(rgba),
-        _ if cursor.colors.len() == expected => Some(cursor.colors.to_vec()),
-        _ => None,
+    let mut rgba = match hbb_common::compress::decompress_with_limit(&cursor.colors, expected) {
+        Ok(rgba) if rgba.len() == expected => rgba,
+        _ if cursor.colors.len() == expected => cursor.colors.to_vec(),
+        _ => return None,
+    };
+    if premultiplied {
+        for pixel in rgba.chunks_exact_mut(4) {
+            let alpha = pixel[3] as u32;
+            if alpha > 0 && alpha < 255 {
+                for channel in &mut pixel[..3] {
+                    *channel = ((*channel as u32 * 255 + alpha / 2) / alpha).min(255) as u8;
+                }
+            }
+        }
     }
+    Some(rgba)
 }
 
 const REMOTE_PERMISSION_AUDIO: u32 = 1;
