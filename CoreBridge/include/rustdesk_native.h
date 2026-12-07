@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-#define RDN_ABI_VERSION 19u
+#define RDN_ABI_VERSION 20u
 #define RDN_CLIENT_ERR_INVALID_ARGUMENT (-1)
 #define RDN_CLIENT_ERR_ABI_MISMATCH (-2)
 #define RDN_CLIENT_ERR_BAD_STATE (-3)
@@ -194,7 +194,9 @@ typedef enum RDNCursorEventKind {
 /* Remote pointer presentation. SHAPE carries callback-scoped RGBA bytes
  * (width * height * 4) that must be copied before returning; SELECT
  * re-selects a shape already delivered under id; EMBEDDED reports whether the
- * peer draws its pointer into the video frames. */
+ * peer draws its pointer into the video frames. display_points marks a SHAPE
+ * measured in the peer's display points rather than video pixels (macOS
+ * peers); multiply it by the remote display's backing scale. */
 typedef struct RDNCursorEvent {
     uint32_t abi_version;
     uint32_t kind;
@@ -207,6 +209,7 @@ typedef struct RDNCursorEvent {
     const uint8_t *rgba;
     size_t length;
     bool embedded;
+    bool display_points;
 } RDNCursorEvent;
 
 typedef void (*RDNCursorCallback)(void *context, const RDNCursorEvent *event);

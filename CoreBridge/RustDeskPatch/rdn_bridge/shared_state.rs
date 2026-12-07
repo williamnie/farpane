@@ -606,6 +606,9 @@ impl BridgeShared {
             rgba,
             length,
             embedded,
+            // macOS peers read the cursor image at its point size, while Retina
+            // video frames are in physical pixels.
+            display_points: shape.is_some() && self.peer_is_macos.load(Ordering::Acquire),
         };
         unsafe { callback(self.context as *mut c_void, &event) };
     }

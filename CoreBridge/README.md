@@ -1,7 +1,7 @@
 # Core Bridge
 
 Swift 与固定版本 RustDesk Core 之间的语义边界。公共 C 接口位于
-[`include/rustdesk_native.h`](include/rustdesk_native.h)，当前版本为 Viewer ABI 19、
+[`include/rustdesk_native.h`](include/rustdesk_native.h)，当前版本为 Viewer ABI 20、
 Host ABI 19、Host Media ABI 1。Swift 不导入 RustDesk protobuf，不传原始视频帧。
 
 ## 加载与来源

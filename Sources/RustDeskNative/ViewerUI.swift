@@ -193,6 +193,10 @@ final class ViewerChromeView: NSView {
         }
     }
 
+    func updateRemoteDisplayScale(_ scale: Double) {
+        videoView.updateRemoteDisplayScale(scale)
+    }
+
     func updateRemoteSize(width: Int, height: Int) {
         videoView.updateRemoteSize(width: width, height: height)
         windowSizer?.updateRemoteSize(width: width, height: height)

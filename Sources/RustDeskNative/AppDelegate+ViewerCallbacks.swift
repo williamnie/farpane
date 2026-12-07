@@ -202,5 +202,10 @@ extension AppDelegate {
     func refreshViewerDisplaySelection(chrome: ViewerChromeView?) {
         guard let snapshot = viewerDisplaySelectionInputOwner?.snapshot() else { return }
         chrome?.updateDisplaySelection(ViewerDisplaySelectionPresentationPolicy.project(snapshot))
+        if let catalog = snapshot.catalog, let index = catalog.selectedDisplayIndex,
+            catalog.entries.indices.contains(Int(index))
+        {
+            chrome?.updateRemoteDisplayScale(catalog.entries[Int(index)].scale)
+        }
     }
 }

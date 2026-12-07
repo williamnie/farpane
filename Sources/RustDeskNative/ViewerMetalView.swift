@@ -30,6 +30,7 @@ final class ViewerMetalView: MTKView {
     private var scrollAccumulator = ScrollDeltaMapper.Accumulator()
     private var scrollModifiers: NSEvent.ModifierFlags = []
     private let remoteCursor = ViewerRemoteCursor()
+    private var remoteDisplayScale = 1.0
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
@@ -52,6 +53,13 @@ final class ViewerMetalView: MTKView {
 
     func resetRemoteCursor() {
         remoteCursor.reset()
+        remoteDisplayScale = 1
+        refreshRemoteCursor()
+    }
+
+    func updateRemoteDisplayScale(_ scale: Double) {
+        guard scale != remoteDisplayScale else { return }
+        remoteDisplayScale = scale
         refreshRemoteCursor()
     }
 
@@ -62,9 +70,13 @@ final class ViewerMetalView: MTKView {
         return min(bounds.width / remoteSize.width, bounds.height / remoteSize.height)
     }
 
+    private var currentRemoteCursor: NSCursor {
+        remoteCursor.cursor(scale: remoteCursorScale, remoteDisplayScale: remoteDisplayScale)
+    }
+
     override func resetCursorRects() {
         super.resetCursorRects()
-        addCursorRect(visibleRect, cursor: remoteCursor.cursor(scale: remoteCursorScale))
+        addCursorRect(visibleRect, cursor: currentRemoteCursor)
     }
 
     private func refreshRemoteCursor() {
@@ -75,7 +87,7 @@ final class ViewerMetalView: MTKView {
         if window.isKeyWindow, visibleRect.contains(location),
             hitTest(convert(location, to: superview)) === self
         {
-            remoteCursor.cursor(scale: remoteCursorScale).set()
+            currentRemoteCursor.set()
         }
     }
 

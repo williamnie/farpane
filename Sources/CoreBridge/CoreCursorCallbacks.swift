@@ -9,8 +9,13 @@ public struct CoreCursorShape: Sendable, Equatable {
     public let width: Int
     public let height: Int
     public let rgba: Data
+    /// macOS peers measure the shape in display points, not video pixels.
+    public let inDisplayPoints: Bool
 
-    public init?(id: UInt64, hotX: Int, hotY: Int, width: Int, height: Int, rgba: Data) {
+    public init?(
+        id: UInt64, hotX: Int, hotY: Int, width: Int, height: Int, rgba: Data,
+        inDisplayPoints: Bool = false
+    ) {
         let maximum = Int(RDN_MAX_CURSOR_DIMENSION)
         guard width > 0, height > 0, width <= maximum, height <= maximum,
             rgba.count == width * height * 4
@@ -21,6 +26,13 @@ public struct CoreCursorShape: Sendable, Equatable {
         self.width = width
         self.height = height
         self.rgba = rgba
+        self.inDisplayPoints = inDisplayPoints
+    }
+
+    /// Remote video pixels per shape pixel on a display with this backing scale.
+    public func videoPixelsPerShapePixel(remoteDisplayScale: Double) -> Double {
+        guard inDisplayPoints, remoteDisplayScale.isFinite, remoteDisplayScale > 0 else { return 1 }
+        return remoteDisplayScale
     }
 
     /// Peers send a fully transparent shape (Linux: a 1×1 sentinel) while the
@@ -44,7 +56,8 @@ func coreCursorEvent(from raw: RDNCursorEvent) -> CoreCursorEvent? {
             raw.length <= Int(RDN_MAX_CURSOR_DIMENSION) * Int(RDN_MAX_CURSOR_DIMENSION) * 4,
             let shape = CoreCursorShape(
                 id: raw.id, hotX: Int(raw.hot_x), hotY: Int(raw.hot_y), width: Int(raw.width),
-                height: Int(raw.height), rgba: Data(bytes: bytes, count: raw.length))
+                height: Int(raw.height), rgba: Data(bytes: bytes, count: raw.length),
+                inDisplayPoints: raw.display_points)
         else { return nil }
         return .shape(shape)
     case UInt32(RDN_CURSOR_EVENT_SELECT.rawValue):

@@ -48,12 +48,14 @@ final class ViewerRemoteCursor {
         built = nil
     }
 
-    /// `scale` is local points per remote pixel, so the pointer matches the video.
-    func cursor(scale: CGFloat) -> NSCursor {
+    /// `scale` is local points per remote video pixel, so the pointer matches the
+    /// video; `remoteDisplayScale` is the remote display's backing scale.
+    func cursor(scale: CGFloat, remoteDisplayScale: Double) -> NSCursor {
         if embedded { return Self.hidden }
         guard let shape = current else { return .arrow }
         if shape.isTransparent { return Self.hidden }
-        let scale = min(max(scale, 0.25), 4)
+        let pixels = CGFloat(shape.videoPixelsPerShapePixel(remoteDisplayScale: remoteDisplayScale))
+        let scale = min(max(scale * pixels, 0.25), 4)
         if let built, built.id == shape.id, abs(built.scale - scale) < 0.001 {
             return built.cursor
         }

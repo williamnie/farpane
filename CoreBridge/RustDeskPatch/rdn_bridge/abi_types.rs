@@ -113,7 +113,9 @@ const MAX_CURSOR_DIMENSION: i32 = 512;
 /// Remote pointer presentation. `SHAPE` carries callback-scoped RGBA bytes
 /// (`width * height * 4`) that Swift must copy; `SELECT` re-selects a shape
 /// already delivered under `id`; `EMBEDDED` reports whether the peer draws the
-/// pointer into the video frames.
+/// pointer into the video frames. `display_points` marks a `SHAPE` measured in
+/// the peer's display points rather than video pixels (macOS peers), so the
+/// Viewer multiplies it by the remote display's backing scale.
 #[repr(C)]
 pub struct RDNCursorEvent {
     abi_version: u32,
@@ -127,6 +129,7 @@ pub struct RDNCursorEvent {
     rgba: *const u8,
     length: usize,
     embedded: bool,
+    display_points: bool,
 }
 
 /// Decoded straight-alpha RGBA bytes of a peer cursor shape, or `None` when the
