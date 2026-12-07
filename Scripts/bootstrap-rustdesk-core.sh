@@ -5,6 +5,7 @@ repo_dir=${0:A:h:h}
 vendor_dir="$repo_dir/Vendor/rustdesk"
 pinned_commit=6c578292e8ebbbec708b76986ba8c4bc7c509747
 patch_file="$repo_dir/CoreBridge/RustDeskPatch/upstream-1.4.9.patch"
+host_direct_access_patch="$repo_dir/CoreBridge/RustDeskPatch/h15-macos-host-direct-access.patch"
 rich_text_patch_file="$repo_dir/CoreBridge/RustDeskPatch/h6-rich-text-transfer.patch"
 viewer_image_patch_file="$repo_dir/CoreBridge/RustDeskPatch/h6-viewer-image-api.patch"
 viewer_file_receive_patch_file="$repo_dir/CoreBridge/RustDeskPatch/h6-viewer-file-receive-interception.patch"
@@ -68,6 +69,14 @@ elif git -C "$vendor_dir" apply --unidiff-zero --check --reverse "$rich_text_pat
 else
   print -u2 "RustDesk checkout has changes that do not match the Phase 2 patch"
   git -C "$vendor_dir" status --short >&2
+  exit 1
+fi
+
+# connection.rs 的后续补丁无法证明 rendezvous_mediator.rs 已升级。
+if git -C "$vendor_dir" apply --check "$host_direct_access_patch" 2>/dev/null; then
+  git -C "$vendor_dir" apply "$host_direct_access_patch"
+elif ! git -C "$vendor_dir" apply --reverse --check "$host_direct_access_patch" 2>/dev/null; then
+  print -u2 "RustDesk checkout does not match the macOS Host direct-access patch"
   exit 1
 fi
 

@@ -5,6 +5,7 @@ repo_dir=${0:A:h:h}
 vendor_dir="$repo_dir/Vendor/rustdesk"
 hbb_common_dir="$vendor_dir/libs/hbb_common"
 pinned_commit=6c578292e8ebbbec708b76986ba8c4bc7c509747
+host_direct_access_patch="$repo_dir/CoreBridge/RustDeskPatch/h15-macos-host-direct-access.patch"
 
 viewer_file_receive_patch="$repo_dir/CoreBridge/RustDeskPatch/h6-viewer-file-receive-interception.patch"
 viewer_file_digest_patch="$repo_dir/CoreBridge/RustDeskPatch/h6-viewer-file-digest-confirmation.patch"
@@ -45,6 +46,7 @@ actual_commit=$(git -C "$vendor_dir" rev-parse HEAD)
 }
 
 git -C "$vendor_dir" diff --check
+git -C "$vendor_dir" apply --check --reverse "$host_direct_access_patch"
 git -C "$vendor_dir" apply --check --reverse "$android_software_codec_fallback_patch"
 git -C "$vendor_dir" apply --check --reverse "$macos_scroll_modifiers_patch"
 git -C "$vendor_dir" apply --check --reverse "$viewer_h264_negotiation_patch"

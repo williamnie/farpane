@@ -81,7 +81,7 @@ enum HostEventRecorder {
 }
 
 /// Host Control ABI contract tests (§8.1, §20.2): the host namespace must
-/// coexist with the viewer ABI v14, export its full symbol surface, and fail
+/// coexist with the viewer ABI, export its full symbol surface, and fail
 /// closed on validation before any config-root switch has happened.
 final class HostBridgeContractTests: XCTestCase {
     private static let hostABIVersion: UInt32 = 19
@@ -130,7 +130,7 @@ final class HostBridgeContractTests: XCTestCase {
         guard let handle else { throw XCTSkip("no library handle") }
         let viewerABI = unsafeBitCast(
             try rawSymbol("rdn_core_abi_version"), to: (@convention(c) () -> UInt32).self)
-        XCTAssertEqual(viewerABI(), 18, "viewer ABI must expose the current v18 seam")
+        XCTAssertEqual(viewerABI(), RustDeskCoreClient.abiVersion)
         XCTAssertNotNil(
             dlsym(handle, "rdn_client_file_transfer_cancel"),
             "viewer file-transfer cancel seam missing")
@@ -191,7 +191,7 @@ final class HostBridgeContractTests: XCTestCase {
             return
         }
         defer { rdn_shim_close(shimLibrary) }
-        XCTAssertEqual(rdn_shim_abi_version(shimLibrary), 18, "viewer ABI must expose v18")
+        XCTAssertEqual(rdn_shim_abi_version(shimLibrary), RustDeskCoreClient.abiVersion)
         XCTAssertNotEqual(rdn_shim_host_available(shimLibrary), 0)
         XCTAssertEqual(rdn_shim_host_abi_version(shimLibrary), Self.hostABIVersion)
         XCTAssertEqual(rdn_shim_host_media_abi_version(shimLibrary), Self.hostMediaABIVersion)
