@@ -29,6 +29,7 @@ final class ViewerMetalView: MTKView {
     private var syntheticMagnificationCommandHeld = false
     private var scrollAccumulator = ScrollDeltaMapper.Accumulator()
     private var scrollModifiers: NSEvent.ModifierFlags = []
+    private let remoteCursor = ViewerRemoteCursor()
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
@@ -39,7 +40,43 @@ final class ViewerMetalView: MTKView {
     }
 
     func updateRemoteSize(width: Int, height: Int) {
-        remoteSize = CGSize(width: max(0, width), height: max(0, height))
+        let size = CGSize(width: max(0, width), height: max(0, height))
+        guard size != remoteSize else { return }
+        remoteSize = size
+        refreshRemoteCursor()
+    }
+
+    func applyRemoteCursor(_ event: CoreCursorEvent) {
+        if remoteCursor.apply(event) { refreshRemoteCursor() }
+    }
+
+    func resetRemoteCursor() {
+        remoteCursor.reset()
+        refreshRemoteCursor()
+    }
+
+    /// Local points per remote pixel under the aspect-fit video mapping.
+    private var remoteCursorScale: CGFloat {
+        guard remoteSize.width > 0, remoteSize.height > 0, bounds.width > 0, bounds.height > 0
+        else { return 1 / max(1, window?.backingScaleFactor ?? 1) }
+        return min(bounds.width / remoteSize.width, bounds.height / remoteSize.height)
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(visibleRect, cursor: remoteCursor.cursor(scale: remoteCursorScale))
+    }
+
+    private func refreshRemoteCursor() {
+        guard let window else { return }
+        window.invalidateCursorRects(for: self)
+        // Cursor rects are not re-evaluated mid-drag; set the shape directly too.
+        let location = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        if window.isKeyWindow, visibleRect.contains(location),
+            hitTest(convert(location, to: superview)) === self
+        {
+            remoteCursor.cursor(scale: remoteCursorScale).set()
+        }
     }
 
     override func viewDidMoveToWindow() {

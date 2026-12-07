@@ -32,7 +32,8 @@ public final class RustDeskCoreClient: @unchecked Sendable {
         },
         onFileTransferReceiveBlock: @escaping @Sendable (CoreFileTransferReceiveBlock) -> Void = {
             _ in
-        }
+        },
+        onCursor: @escaping @Sendable (CoreCursorEvent) -> Void = { _ in }
     ) throws {
         var error = [CChar](repeating: 0, count: 1024)
         guard let library = libraryURL.path.withCString({ rdn_shim_open($0, &error, error.count) })
@@ -57,7 +58,7 @@ public final class RustDeskCoreClient: @unchecked Sendable {
             onClipboardText: onClipboardText, onClipboardRichText: onClipboardRichText,
             onClipboardImage: onClipboardImage, onFileTransferEvent: onFileTransferEvent,
             onFileTransferList: onFileTransferList, onFileTransferManifest: onFileTransferManifest,
-            onFileTransferReceiveBlock: onFileTransferReceiveBlock,
+            onFileTransferReceiveBlock: onFileTransferReceiveBlock, onCursor: onCursor,
             fileTransferCancelRelay: fileTransferCancelRelay,
             fileTransferReceiveAdapter: fileTransferReceiveAdapter,
             fileTransferUploadReadAdapter: fileTransferUploadReadAdapter)
@@ -73,7 +74,8 @@ public final class RustDeskCoreClient: @unchecked Sendable {
             on_file_transfer_list: fileTransferListCallback,
             on_file_transfer_manifest: fileTransferManifestCallback,
             on_file_transfer_receive_block: fileTransferReceiveBlockCallback,
-            on_file_transfer_upload_read: fileTransferUploadReadCallback)
+            on_file_transfer_upload_read: fileTransferUploadReadCallback,
+            on_cursor: cursorCallback)
         let context = Unmanaged.passUnretained(callbackBox).toOpaque()
         guard let client = rdn_shim_client_create(library, &callbacks, context) else {
             rdn_shim_close(library)

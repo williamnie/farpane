@@ -38,6 +38,7 @@ final class CallbackBox: @unchecked Sendable {
     let onFileTransferList: @Sendable (CoreFileTransferListEvent) -> Void
     let onFileTransferManifest: @Sendable (CoreFileTransferManifestEvent) -> Void
     let onFileTransferReceiveBlock: @Sendable (CoreFileTransferReceiveBlock) -> Void
+    let onCursor: @Sendable (CoreCursorEvent) -> Void
     private let fileTransferCancelRelay: FileTransferCancelRelay
     private let fileTransferReceiveAdapter: ViewerFileTransferReceiveAdapter
     private let fileTransferUploadReadAdapter: ViewerFileTransferUploadReadAdapter
@@ -62,6 +63,7 @@ final class CallbackBox: @unchecked Sendable {
         onFileTransferList: @escaping @Sendable (CoreFileTransferListEvent) -> Void,
         onFileTransferManifest: @escaping @Sendable (CoreFileTransferManifestEvent) -> Void,
         onFileTransferReceiveBlock: @escaping @Sendable (CoreFileTransferReceiveBlock) -> Void,
+        onCursor: @escaping @Sendable (CoreCursorEvent) -> Void,
         fileTransferCancelRelay: FileTransferCancelRelay,
         fileTransferReceiveAdapter: ViewerFileTransferReceiveAdapter,
         fileTransferUploadReadAdapter: ViewerFileTransferUploadReadAdapter
@@ -80,6 +82,7 @@ final class CallbackBox: @unchecked Sendable {
         self.onFileTransferList = onFileTransferList
         self.onFileTransferManifest = onFileTransferManifest
         self.onFileTransferReceiveBlock = onFileTransferReceiveBlock
+        self.onCursor = onCursor
         self.fileTransferCancelRelay = fileTransferCancelRelay
         self.fileTransferReceiveAdapter = fileTransferReceiveAdapter
         self.fileTransferUploadReadAdapter = fileTransferUploadReadAdapter
@@ -118,6 +121,10 @@ final class CallbackBox: @unchecked Sendable {
             else { return }
             onVideo(packet)
         }
+    }
+
+    func deliverCursor(_ event: CoreCursorEvent) {
+        queue.async { [self] in onCursor(event) }
     }
 
     func stopDisplayDelivery() { displayLifecycleLock.withLock { displayProjection.stop() } }

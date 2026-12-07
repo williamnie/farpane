@@ -22,6 +22,7 @@ extension AppDelegate {
         viewerCoreGeneration += 1
         let coreGeneration = viewerCoreGeneration
         chrome.resetMacOSShortcuts()
+        viewer.resetRemoteCursor()
         let clipboardSessionEpoch = viewerClipboardSessionEpoch
         let fallbackFPS = options.fps
         let keyboardController = self.keyboardController
@@ -121,6 +122,13 @@ extension AppDelegate {
                     self?.handleViewerClipboardImage(
                         payload, coreGeneration: coreGeneration, attemptID: attemptID,
                         clipboardSessionEpoch: clipboardSessionEpoch)
+                }
+            },
+            onCursor: { [weak self, weak viewer] event in
+                DispatchQueue.main.async {
+                    guard let self, self.viewerCoreGeneration == coreGeneration else { return }
+                    if let attemptID, self.activeAttemptID != attemptID { return }
+                    viewer?.applyRemoteCursor(event)
                 }
             })
         try client.connect(configuration)

@@ -105,6 +105,49 @@ pub struct RDNCoreMetrics {
     target_bitrate: u64,
 }
 
+const CURSOR_EVENT_SHAPE: u32 = 1;
+const CURSOR_EVENT_SELECT: u32 = 2;
+const CURSOR_EVENT_EMBEDDED: u32 = 3;
+const MAX_CURSOR_DIMENSION: i32 = 512;
+
+/// Remote pointer presentation. `SHAPE` carries callback-scoped RGBA bytes
+/// (`width * height * 4`) that Swift must copy; `SELECT` re-selects a shape
+/// already delivered under `id`; `EMBEDDED` reports whether the peer draws the
+/// pointer into the video frames.
+#[repr(C)]
+pub struct RDNCursorEvent {
+    abi_version: u32,
+    kind: u32,
+    connection_epoch: u64,
+    id: u64,
+    hot_x: i32,
+    hot_y: i32,
+    width: i32,
+    height: i32,
+    rgba: *const u8,
+    length: usize,
+    embedded: bool,
+}
+
+/// Decoded RGBA bytes of a peer cursor shape, or `None` when the shape is
+/// malformed. Upstream peers zstd-compress `colors`; raw bytes of exactly the
+/// expected size are accepted as well.
+fn native_viewer_cursor_rgba(cursor: &CursorData) -> Option<Vec<u8>> {
+    if cursor.width <= 0
+        || cursor.height <= 0
+        || cursor.width > MAX_CURSOR_DIMENSION
+        || cursor.height > MAX_CURSOR_DIMENSION
+    {
+        return None;
+    }
+    let expected = cursor.width as usize * cursor.height as usize * 4;
+    match hbb_common::compress::decompress_with_limit(&cursor.colors, expected) {
+        Ok(rgba) if rgba.len() == expected => Some(rgba),
+        _ if cursor.colors.len() == expected => Some(cursor.colors.to_vec()),
+        _ => None,
+    }
+}
+
 const REMOTE_PERMISSION_AUDIO: u32 = 1;
 const REMOTE_PERMISSION_MACOS_DESKTOP_SHORTCUTS: u32 = 2;
 
@@ -135,6 +178,7 @@ type VideoCallback = unsafe extern "C" fn(*mut c_void, *const RDNEncodedVideoFra
 type DisplayCatalogCallback = unsafe extern "C" fn(*mut c_void, *const RDNDisplayCatalogEvent);
 type DisplaySelectionCallback = unsafe extern "C" fn(*mut c_void, *const RDNDisplaySelectionEvent);
 type MetricsCallback = unsafe extern "C" fn(*mut c_void, *const RDNCoreMetrics);
+type CursorCallback = unsafe extern "C" fn(*mut c_void, *const RDNCursorEvent);
 type ClipboardTextCallback = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 type ClipboardRichTextCallback =
     unsafe extern "C" fn(*mut c_void, *const RDNClipboardRichTextPayload);

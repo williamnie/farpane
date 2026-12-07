@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-#define RDN_ABI_VERSION 18u
+#define RDN_ABI_VERSION 19u
 #define RDN_CLIENT_ERR_INVALID_ARGUMENT (-1)
 #define RDN_CLIENT_ERR_ABI_MISMATCH (-2)
 #define RDN_CLIENT_ERR_BAD_STATE (-3)
@@ -183,6 +183,34 @@ typedef void (*RDNVideoCallback)(void *context,
                                  const RDNEncodedVideoFrame *frame);
 typedef void (*RDNMetricsCallback)(void *context,
                                    const RDNCoreMetrics *metrics);
+typedef enum RDNCursorEventKind {
+    RDN_CURSOR_EVENT_SHAPE = 1,
+    RDN_CURSOR_EVENT_SELECT = 2,
+    RDN_CURSOR_EVENT_EMBEDDED = 3,
+} RDNCursorEventKind;
+
+#define RDN_MAX_CURSOR_DIMENSION 512
+
+/* Remote pointer presentation. SHAPE carries callback-scoped RGBA bytes
+ * (width * height * 4) that must be copied before returning; SELECT
+ * re-selects a shape already delivered under id; EMBEDDED reports whether the
+ * peer draws its pointer into the video frames. */
+typedef struct RDNCursorEvent {
+    uint32_t abi_version;
+    uint32_t kind;
+    uint64_t connection_epoch;
+    uint64_t id;
+    int32_t hot_x;
+    int32_t hot_y;
+    int32_t width;
+    int32_t height;
+    const uint8_t *rgba;
+    size_t length;
+    bool embedded;
+} RDNCursorEvent;
+
+typedef void (*RDNCursorCallback)(void *context, const RDNCursorEvent *event);
+
 /* Callback-scoped UTF-8 bytes. The callback must copy before returning. */
 typedef void (*RDNClipboardTextCallback)(void *context, const uint8_t *utf8,
                                          size_t length);
@@ -386,6 +414,7 @@ typedef struct RDNCallbacks {
     RDNFileTransferManifestCallback on_file_transfer_manifest;
     RDNFileTransferReceiveBlockCallback on_file_transfer_receive_block;
     RDNFileTransferUploadReadCallback on_file_transfer_upload_read;
+    RDNCursorCallback on_cursor;
 } RDNCallbacks;
 
 typedef struct RDNConnectionConfig {

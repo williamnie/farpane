@@ -568,6 +568,67 @@ impl BridgeShared {
         unsafe { callback(self.context as *mut c_void, &metrics) };
     }
 
+    fn emit_cursor(
+        &self,
+        kind: u32,
+        id: u64,
+        shape: Option<(&CursorData, &[u8])>,
+        embedded: bool,
+    ) {
+        if !self.active.load(Ordering::Acquire) {
+            return;
+        }
+        let connection_epoch = self.connection_epoch.load(Ordering::Acquire);
+        let Some(callback) = self.callbacks.on_cursor else {
+            return;
+        };
+        let (hot_x, hot_y, width, height, rgba, length) = match shape {
+            Some((cursor, rgba)) => (
+                cursor.hotx,
+                cursor.hoty,
+                cursor.width,
+                cursor.height,
+                rgba.as_ptr(),
+                rgba.len(),
+            ),
+            None => (0, 0, 0, 0, ptr::null(), 0),
+        };
+        let event = RDNCursorEvent {
+            abi_version: ABI_VERSION,
+            kind,
+            connection_epoch,
+            id,
+            hot_x,
+            hot_y,
+            width,
+            height,
+            rgba,
+            length,
+            embedded,
+        };
+        unsafe { callback(self.context as *mut c_void, &event) };
+    }
+
+    fn emit_cursor_shape(&self, cursor: &CursorData) {
+        let Some(rgba) = native_viewer_cursor_rgba(cursor) else {
+            return;
+        };
+        self.emit_cursor(
+            CURSOR_EVENT_SHAPE,
+            cursor.id,
+            Some((cursor, rgba.as_slice())),
+            false,
+        );
+    }
+
+    fn emit_cursor_select(&self, id: u64) {
+        self.emit_cursor(CURSOR_EVENT_SELECT, id, None, false);
+    }
+
+    fn emit_cursor_embedded(&self, embedded: bool) {
+        self.emit_cursor(CURSOR_EVENT_EMBEDDED, 0, None, embedded);
+    }
+
     fn emit_clipboard_text(&self, text: &str) {
         if !clipboard_receive_allowed(
             self.active.load(Ordering::Acquire),

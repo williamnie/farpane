@@ -25,7 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const ABI_VERSION: u32 = 18;
+const ABI_VERSION: u32 = 19;
 const TERMINAL_NO_RETRY_CODE: i32 = 15;
 const MAX_TEXT_BYTES: usize = 4_096;
 const MAX_CLIPBOARD_TEXT_UTF8_BYTES: usize = 64 * 1024;
@@ -111,4 +111,5 @@ include!("rdn_bridge/tests/clipboard.rs");
 include!("rdn_bridge/tests/manifests_and_receive.rs");
 include!("rdn_bridge/tests/upload_and_download_admission.rs");
 include!("rdn_bridge/tests/transfer_progress.rs");
+include!("rdn_bridge/tests/cursor.rs");
 }

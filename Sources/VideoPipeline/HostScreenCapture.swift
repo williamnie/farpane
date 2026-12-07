@@ -34,10 +34,13 @@ public struct HostCaptureConfiguration: Sendable {
     public let width: Int
     public let height: Int
     public let framesPerSecond: Int
+    /// Off by default: the pointer reaches viewers as a separate shape from the
+    /// Core cursor service and is drawn by the viewer's local pointer. Drawing it
+    /// into the frames as well shows a second pointer that lags the user's hand.
     public let showsCursor: Bool
 
     public init(
-        displayIndex: Int, width: Int, height: Int, framesPerSecond: Int, showsCursor: Bool = true
+        displayIndex: Int, width: Int, height: Int, framesPerSecond: Int, showsCursor: Bool = false
     ) {
         self.displayIndex = displayIndex
         self.width = width

@@ -16,6 +16,7 @@ pub struct RDNCallbacks {
     on_file_transfer_manifest: Option<FileTransferManifestCallback>,
     on_file_transfer_receive_block: Option<FileTransferReceiveBlockCallback>,
     on_file_transfer_upload_read: Option<FileTransferUploadReadCallback>,
+    on_cursor: Option<CursorCallback>,
 }
 
 #[repr(C)]

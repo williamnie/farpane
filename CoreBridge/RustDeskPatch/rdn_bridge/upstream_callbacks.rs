@@ -23,6 +23,7 @@ impl Default for BridgeUi {
                     on_file_transfer_manifest: None,
                     on_file_transfer_receive_block: None,
                     on_file_transfer_upload_read: None,
+                    on_cursor: None,
                 },
                 context: 0,
                 active: AtomicBool::new(false),
@@ -162,8 +163,16 @@ fn viewer_terminal_error_state(text: &str, retry: bool) -> (i32, &'static str) {
 }
 
 impl InvokeUiSession for BridgeUi {
-    fn set_cursor_data(&self, _value: CursorData) {}
-    fn set_cursor_id(&self, _value: String) {}
+    fn set_cursor_data(&self, value: CursorData) {
+        self.shared.emit_cursor_shape(&value);
+    }
+    fn set_cursor_id(&self, value: String) {
+        if let Ok(id) = value.parse::<u64>() {
+            self.shared.emit_cursor_select(id);
+        }
+    }
+    // Host-initiated pointer moves are not mirrored: the local pointer stays
+    // under the user's hand.
     fn set_cursor_position(&self, _value: CursorPosition) {}
 
     fn set_display(
@@ -172,10 +181,11 @@ impl InvokeUiSession for BridgeUi {
         _y: i32,
         width: i32,
         height: i32,
-        _cursor_embedded: bool,
+        cursor_embedded: bool,
         _scale: f64,
     ) {
         *self.shared.dimensions.write().unwrap() = (width.max(0) as u32, height.max(0) as u32);
+        self.shared.emit_cursor_embedded(cursor_embedded);
     }
 
     fn switch_display(&self, display: &SwitchDisplay) {

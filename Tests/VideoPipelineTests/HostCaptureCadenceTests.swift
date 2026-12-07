@@ -329,6 +329,15 @@ final class HostCaptureCadenceTests: XCTestCase {
         XCTAssertLessThanOrEqual(controller.decision.framesPerSecond, 15)
     }
 
+    func testCaptureLeavesThePointerToTheViewerByDefault() {
+        let capture = HostCaptureConfiguration(
+            displayIndex: 0, width: 1_920, height: 1_080, framesPerSecond: 30)
+        XCTAssertFalse(capture.showsCursor)
+        XCTAssertFalse(
+            HostScreenCaptureAdapter.streamConfiguration(for: capture, framesPerSecond: 30)
+                .showsCursor)
+    }
+
     func testStreamConfigurationAppliesCadenceWithoutChangingCaptureContract() {
         let capture = HostCaptureConfiguration(
             displayIndex: 0, width: 1_920, height: 1_080, framesPerSecond: 30, showsCursor: false)
