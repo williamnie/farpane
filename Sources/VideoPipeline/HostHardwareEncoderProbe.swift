@@ -81,12 +81,10 @@ public enum HostHardwareEncoderProbe {
             min(
                 40_000_000,
                 configuration.width * configuration.height * configuration.framesPerSecond / 10))
-        var invalidateEncoder: (() -> Void)?
-        defer { invalidateEncoder?() }
+        let encoder: HostVideoEncoder
 
         switch configuration.codec {
         case .h264:
-            let encoder: HostH264Encoder
             do {
                 encoder = try HostH264Encoder(
                     configuration: HostH264EncoderConfiguration(
@@ -103,16 +101,8 @@ public enum HostHardwareEncoderProbe {
                     onDrop: { _, _ in observation.record(failure: .callbackFailure) },
                     onError: { _ in observation.record(failure: .callbackFailure) })
             } catch { return failure(.encoderCreation, configuration: configuration) }
-            invalidateEncoder = { encoder.invalidate() }
-            do {
-                try encoder.encode(
-                    pixelBuffer: pixelBuffer,
-                    presentationTime: CMTime(value: 1, timescale: 1_000_000),
-                    logicalRawFrameCopyCount: 0, forceKeyframe: true)
-            } catch { return failure(.encodeSubmission, configuration: configuration) }
 
         case .h265:
-            let encoder: HostHEVCEncoder
             do {
                 encoder = try HostHEVCEncoder(
                     configuration: HostHEVCEncoderConfiguration(
@@ -129,14 +119,16 @@ public enum HostHardwareEncoderProbe {
                     onDrop: { _, _ in observation.record(failure: .callbackFailure) },
                     onError: { _ in observation.record(failure: .callbackFailure) })
             } catch { return failure(.encoderCreation, configuration: configuration) }
-            invalidateEncoder = { encoder.invalidate() }
-            do {
-                try encoder.encode(
-                    pixelBuffer: pixelBuffer,
-                    presentationTime: CMTime(value: 1, timescale: 1_000_000),
-                    logicalRawFrameCopyCount: 0, forceKeyframe: true)
-            } catch { return failure(.encodeSubmission, configuration: configuration) }
         }
+
+        defer { encoder.invalidate() }
+        do {
+            try encoder.encode(
+                pixelBuffer: pixelBuffer, presentationTime: CMTime(value: 1, timescale: 1_000_000),
+                logicalRawFrameCopyCount: 0, forceKeyframe: true)
+            // 单帧探测没有后续输入来推动编码器输出暂存的关键帧。
+            try encoder.completePendingFrames()
+        } catch { return failure(.encodeSubmission, configuration: configuration) }
 
         guard let snapshot = observation.wait(timeout: timeout) else {
             return failure(.timedOut, configuration: configuration)

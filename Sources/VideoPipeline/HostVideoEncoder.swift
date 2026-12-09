@@ -225,6 +225,15 @@ public class HostVideoEncoder: @unchecked Sendable {
         // infoFlags is the single authority for completion and drop handling.
     }
 
+    func completePendingFrames() throws {
+        guard let session = lock.withLock({ self.session }) else {
+            throw HostVideoEncoderFailure.encode(kVTInvalidSessionErr)
+        }
+        let status = VTCompressionSessionCompleteFrames(
+            session, untilPresentationTimeStamp: .invalid)
+        guard status == noErr else { throw HostVideoEncoderFailure.encode(status) }
+    }
+
     public func invalidate() {
         let session = lock.withLock { () -> VTCompressionSession? in
             let value = self.session
