@@ -14,19 +14,38 @@ extension AppDelegate {
     func launchViewer(
         fixture: String?, liveConfiguration: (URL, CoreConnectionConfig)?, attemptID: UUID?
     ) throws {
-        let screenFrame = NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1280, height: 720)
+        let screenKey = NSDeviceDescriptionKey("NSScreenNumber")
+        var screen = NSScreen.main
+        if automatedRun,
+            let value = ProcessInfo.processInfo.environment["FARPANE_BENCHMARK_DISPLAY_ID"]
+        {
+            guard let id = UInt32(value),
+                let target = NSScreen.screens.first(where: {
+                    ($0.deviceDescription[screenKey] as? NSNumber)?.uint32Value == id
+                })
+            else { throw usageError("Benchmark display unavailable") }
+            screen = target
+        }
+        let screenFrame = screen?.frame ?? NSRect(x: 0, y: 0, width: 1280, height: 720)
         let windowFrame =
             automatedRun && options.fullscreen
             ? screenFrame : NSRect(x: 0, y: 0, width: 1280, height: 720)
         let view = ViewerMetalView(frame: windowFrame)
-        let displayID =
-            (NSScreen.main?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?
-            .uint32Value
+        let displayID = (screen?.deviceDescription[screenKey] as? NSNumber)?.uint32Value
         let provisionalDevice = MetalVideoRenderer.selectDevice(options.gpu, displayID: displayID)
         guard let deviceName = provisionalDevice?.name else { throw MetalRendererError.noDevice }
+        let requestedFPS = ProcessInfo.processInfo.environment["FARPANE_REQUEST_FPS"]
+        let liveFPS: Double
+        switch requestedFPS {
+        case "60": liveFPS = 60
+        case "30": liveFPS = 30
+        // 0 表示自动协商。认证后 Rust 才能识别 Linux 直连。
+        default: liveFPS = liveConfiguration?.1.forceRelay == true ? 38 : 0
+        }
         let metrics = PipelineMetrics(
-            inputWidth: options.width, inputHeight: options.height, inputFPS: options.fps,
-            selectedGPU: deviceName, source: fixture == nil ? "rustdesk-live" : "fixture")
+            inputWidth: options.width, inputHeight: options.height,
+            inputFPS: fixture == nil ? liveFPS : options.fps, selectedGPU: deviceName,
+            source: fixture == nil ? "rustdesk-live" : "fixture")
         let renderer = try MetalVideoRenderer(
             view: view, preference: options.gpu, displayID: displayID, metrics: metrics)
         let chrome = ViewerChromeView(
@@ -52,7 +71,14 @@ extension AppDelegate {
         if ProductWindowTransitionPolicy.shouldResetWindowedContentSize(isFullScreen: isFullScreen)
         {
             window.setContentSize(windowFrame.size)
-            window.center()
+            if automatedRun, let screen {
+                window.setFrameOrigin(
+                    NSPoint(
+                        x: screen.frame.midX - window.frame.width / 2,
+                        y: screen.frame.midY - window.frame.height / 2))
+            } else {
+                window.center()
+            }
         }
         window.makeKeyAndOrderFront(nil)
         NSApplication.shared.activate(ignoringOtherApps: true)

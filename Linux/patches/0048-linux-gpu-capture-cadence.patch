@@ -1,0 +1,140 @@
+--- a/src/ipc.rs
++++ b/src/ipc.rs
+@@ -534,5 +534,10 @@
+     // CPU-converted `DrmFrame` path for this connection instead of a dma-buf fd the consumer cannot
+     // detile, so a render-node-less seat still captures instead of losing the stream.
+-    DrmStart { display: i32, need_cpu: bool },
++    DrmStart {
++        display: i32,
++        need_cpu: bool,
++        #[serde(default)]
++        capture_fps: u32,
++    },
+     /// Service -> client: the enumerated DRM displays (sent once, before frames).
+     #[cfg(all(target_os = "linux", feature = "drm"))]
+--- a/src/server/drm_capturer.rs
++++ b/src/server/drm_capturer.rs
+@@ -686,4 +686,5 @@
+                 display: wire_idx as i32,
+                 need_cpu,
++                capture_fps: 0,
+             },
+             None,
+--- a/src/server/video_service.rs
++++ b/src/server/video_service.rs
+@@ -641,5 +641,5 @@
+     let sp = vs.sp;
+     #[cfg(all(target_os = "linux", feature = "linux-gpu-media"))]
+-    let (mut c, mut gpu_selection) = match gpu_run.select(vs.source, display_idx) {
++    let (mut c, gpu_selection) = match gpu_run.select(vs.source, display_idx) {
+         Some((capturer, selection)) => (capturer, Some(selection)),
+         None => (get_capturer(vs.source, display_idx, last_portable_service_running)?, None),
+@@ -676,5 +676,6 @@
+     drop(video_qos);
+     #[cfg(all(target_os = "linux", feature = "linux-gpu-media"))]
+-    if let Some(selection) = gpu_selection.as_mut() { selection.prepare(spf); }
++    // 采集握手期间 QoS 可能变化，避免编码和采集使用不同的帧率。
++    if gpu_run.changed(&gpu_selection, spf) { bail!("SWITCH"); }
+     #[cfg(all(target_os = "linux", feature = "linux-gpu-media"))]
+     let setup_encoder = |c: &CapturerInfo, name: String, quality, client_record, record_incoming,
+@@ -1028,6 +1029,12 @@
+         let elapsed = now.elapsed();
+         // may need to enable frame(timeout)
+         log::trace!("{:?} {:?}", time::Instant::now(), elapsed);
++        // 高频 DMA-BUF 生产端已按绝对时钟限速，消费端仍需等新帧和网络确认。
++        // 再按本轮耗时补睡会把每次编码超时累积到下一帧。
++        #[cfg(all(target_os = "linux", feature = "linux-gpu-media"))]
++        if gpu_selection.as_ref().is_some_and(|s| s.capture_paced()) {
++            continue;
++        }
+         if elapsed < spf {
+             std::thread::sleep(spf - elapsed);
+         }
+--- a/src/ipc/drm.rs
++++ b/src/ipc/drm.rs
+@@ -916,5 +916,5 @@
+
+     let (frame_tx, mut frame_rx) = tokio::sync::mpsc::channel::<DrmProducerMsg>(2);
+-    let (crtc_tx, crtc_rx) = std::sync::mpsc::channel::<(String, u32, bool)>();
++    let (crtc_tx, crtc_rx) = std::sync::mpsc::channel::<(String, u32, bool, u32)>();
+     let stop = Arc::new(AtomicBool::new(false));
+     let _stop_guard = DrmStopGuard(stop.clone());
+@@ -936,6 +936,8 @@
+     conn.send_msg(&Data::DrmDisplayList(displays.clone()), None).await?;
+
+-    let (display_idx, need_cpu) = match conn.recv_msg_timeout2(10_000).await {
+-        Some(Ok((Data::DrmStart { display, need_cpu }, _fd))) => (display, need_cpu),
++    let (display_idx, need_cpu, capture_fps) = match conn.recv_msg_timeout2(10_000).await {
++        Some(Ok((Data::DrmStart { display, need_cpu, capture_fps }, _fd))) => {
++            (display, need_cpu, capture_fps)
++        }
+         Some(Ok((_, _fd))) => {
+             log::info!("drm: peer sent something other than DrmStart in the handshake; closing");
+@@ -957,5 +959,5 @@
+         return Ok(());
+     }
+-    if crtc_tx.send((target_device, target_crtc, need_cpu)).is_err() {
++    if crtc_tx.send((target_device, target_crtc, need_cpu, capture_fps)).is_err() {
+         return Ok(());
+     }
+@@ -1106,5 +1108,5 @@
+ fn drm_capture_worker(
+     frame_tx: tokio::sync::mpsc::Sender<DrmProducerMsg>,
+-    crtc_rx: std::sync::mpsc::Receiver<(String, u32, bool)>,
++    crtc_rx: std::sync::mpsc::Receiver<(String, u32, bool, u32)>,
+     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+     frames_gated: std::sync::Arc<std::sync::atomic::AtomicBool>,
+@@ -1127,5 +1129,5 @@
+     }
+
+-    let (target_device, target_crtc, need_cpu) = match crtc_rx.recv() {
++    let (target_device, target_crtc, need_cpu, capture_fps) = match crtc_rx.recv() {
+         Ok(c) => c,
+         Err(_) => return,
+@@ -1158,4 +1160,5 @@
+
+     let mut use_dmabuf = !need_cpu;
++    let mut next_capture = std::time::Instant::now();
+
+     let mut last_cursor_id: u64 = 0;
+@@ -1279,6 +1282,19 @@
+         }
+
+-        std::thread::sleep(FRAME_INTERVAL);
+-    }
++        // 原有等待及无帧超时策略用于旧客户端、CPU 回退和默认的 36/38 FPS 请求。
++        if let Some(period) = drm_fast_period(use_dmabuf, capture_fps) {
++            let now = std::time::Instant::now();
++            next_capture = (next_capture + period).max(now);
++            std::thread::sleep(next_capture.saturating_duration_since(now));
++        } else {
++            std::thread::sleep(FRAME_INTERVAL);
++        }
++    }
++}
++
++fn drm_fast_period(use_dmabuf: bool, capture_fps: u32) -> Option<std::time::Duration> {
++    (use_dmabuf && capture_fps > 38).then(|| {
++        std::time::Duration::from_secs_f64(1.0 / f64::from(capture_fps.min(60)))
++    })
+ }
+
+@@ -1629,4 +1645,18 @@
+     use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
+
++    #[test]
++    fn drm_capture_cadence_is_bounded_and_legacy_safe() {
++        let legacy = r#"{"t":"DrmStart","c":{"display":0,"need_cpu":false}}"#;
++        let start: Data = serde_json::from_str(legacy).unwrap();
++        assert!(matches!(start, Data::DrmStart { capture_fps: 0, .. }));
++        for fps in [0, 15, 30, 36, 38] {
++            assert_eq!(drm_fast_period(true, fps), None);
++        }
++        assert_eq!(drm_fast_period(false, 60), None);
++        assert_eq!(drm_fast_period(true, 50).unwrap().as_nanos(), 20_000_000);
++        assert_eq!(drm_fast_period(true, 60).unwrap().as_nanos(), 16_666_667);
++        assert_eq!(drm_fast_period(true, u32::MAX), drm_fast_period(true, 60));
++    }
++
+     // Added to the wire later: an older peer's message must still decode.
+     #[test]

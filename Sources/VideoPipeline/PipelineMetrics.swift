@@ -14,6 +14,8 @@ public final class PipelineMetrics: @unchecked Sendable {
     private let initialCPUSeconds: Double
     private let initialResidentBytes: UInt64
     private var decodedFrames = 0
+    private var metalSubmissions = 0
+    private var gpuCompletions = 0
     private var presentedFrames = 0
     private var recentPresentationUptimes: [UInt64] = []
     private var firstPresentationUptimeNanoseconds: UInt64?
@@ -44,6 +46,9 @@ public final class PipelineMetrics: @unchecked Sendable {
     private var renderMilliseconds: [Double] = []
     private var peakResidentBytes: UInt64 = 0
     private var warmupResidentBytes: UInt64?
+    private var differentSizeFrames = 0
+    private var rendererQueueDrops = 0
+    private var unavailableDrawableDrops = 0
     private var observedWidth = 0
     private var observedHeight = 0
     private var drawableWidth = 0
@@ -89,7 +94,9 @@ public final class PipelineMetrics: @unchecked Sendable {
     public let inputWidth: Int
     public let inputHeight: Int
     public let inputFPS: Double
-    public let codec = "hevc"
+    private var observedCodec: String?
+    public var codec: String { locked { reportCodec } }
+    private var reportCodec: String { observedCodec ?? (source == "fixture" ? "hevc" : "unknown") }
     public let selectedGPU: String
     public let source: String
 
@@ -136,8 +143,15 @@ public final class PipelineMetrics: @unchecked Sendable {
             decodeMilliseconds.append(milliseconds)
         }
     }
-    public func recordPresented(milliseconds: Double) {
-        let now = monotonicNow()
+    func recordMetalSubmission() { locked { metalSubmissions += 1 } }
+    func recordGPUCompletion(milliseconds: Double) {
+        locked {
+            gpuCompletions += 1
+            renderMilliseconds.append(milliseconds)
+        }
+    }
+    func recordPresented(at uptimeNanoseconds: UInt64? = nil) {
+        let now = uptimeNanoseconds ?? monotonicNow()
         locked {
             if firstPresentationUptimeNanoseconds == nil {
                 firstPresentationUptimeNanoseconds = now
@@ -150,7 +164,18 @@ public final class PipelineMetrics: @unchecked Sendable {
             firstUnpresentedEncodedUptimeNanoseconds = nil
             presentedFrames += 1
             Self.appendRecentFrame(now, to: &recentPresentationUptimes)
-            renderMilliseconds.append(milliseconds)
+        }
+    }
+    func recordRendererQueueDrops(_ count: Int) {
+        locked {
+            rendererQueueDrops += count
+            droppedFrames += count
+        }
+    }
+    func recordUnavailableDrawableDrop() {
+        locked {
+            unavailableDrawableDrops += 1
+            droppedFrames += 1
         }
     }
     public func recordDrop() { locked { droppedFrames += 1 } }
@@ -190,6 +215,8 @@ public final class PipelineMetrics: @unchecked Sendable {
             if observedWidth == 0 {
                 observedWidth = width
                 observedHeight = height
+            } else if width != observedWidth || height != observedHeight {
+                differentSizeFrames += 1
             }
         }
     }
@@ -223,6 +250,12 @@ public final class PipelineMetrics: @unchecked Sendable {
                 maxPresentationStalenessWhileReceivingMilliseconds = max(
                     maxPresentationStalenessWhileReceivingMilliseconds,
                     Double(now - baseline) / 1_000_000)
+            }
+            let packetCodec = codec == "h265" ? "hevc" : codec
+            if let previous = observedCodec, previous != packetCodec {
+                observedCodec = "mixed"
+            } else {
+                observedCodec = packetCodec
             }
             encodedPackets += 1
             lastVideoPacketUptimeNanoseconds = now
@@ -303,6 +336,7 @@ public final class PipelineMetrics: @unchecked Sendable {
             PipelineHUDSnapshot(
                 encodedFPS: Self.recentFrameRate(recentEncodedFrameUptimes, now: now),
                 presentedFPS: Self.recentFrameRate(recentPresentationUptimes, now: now),
+                hasPresentationTimestamp: lastPresentationUptimeNanoseconds != nil,
                 remoteWidth: remoteEncodedWidth, remoteHeight: remoteEncodedHeight,
                 drawableWidth: drawableWidth, drawableHeight: drawableHeight,
                 decodeMS: Self.average(decodeMilliseconds),
@@ -375,7 +409,7 @@ public final class PipelineMetrics: @unchecked Sendable {
                 firstPresentationMonotonicNanoseconds: firstPresentationUptimeNanoseconds,
                 lastPresentationMonotonicNanoseconds: lastPresentationUptimeNanoseconds,
                 timestamp: ISO8601DateFormatter().string(from: snapshotDate), source: source,
-                durationSeconds: elapsed, codec: codec, inputWidth: inputWidth,
+                durationSeconds: elapsed, codec: reportCodec, inputWidth: inputWidth,
                 inputHeight: inputHeight, inputFPS: inputFPS, observedWidth: observedWidth,
                 observedHeight: observedHeight, drawableWidth: drawableWidth,
                 drawableHeight: drawableHeight, selectedGPU: selectedGPU,
@@ -390,6 +424,9 @@ public final class PipelineMetrics: @unchecked Sendable {
                 steadyStateMemoryGrowthMB: warmupResidentBytes.map {
                     Double(Int64(finalResidentBytes) - Int64($0)) / 1_048_576
                 } ?? 0, submittedFrames: submittedFrames, decodedFrames: decodedFrames,
+                differentSizeFrames: differentSizeFrames, rendererQueueDrops: rendererQueueDrops,
+                unavailableDrawableDrops: unavailableDrawableDrops,
+                metalSubmissions: metalSubmissions, gpuCompletions: gpuCompletions,
                 presentedFrames: presentedFrames, droppedFrames: droppedFrames,
                 referenceFrameDrops: referenceFrameDrops, backpressureWaits: backpressureWaits,
                 maxBackpressureWaitMS: maxBackpressureWaitMilliseconds, decodeErrors: decodeErrors,
@@ -503,6 +540,7 @@ public final class PipelineMetrics: @unchecked Sendable {
 public struct PipelineHUDSnapshot: Sendable {
     public let encodedFPS: Double
     public let presentedFPS: Double
+    public let hasPresentationTimestamp: Bool
     public let remoteWidth: Int
     public let remoteHeight: Int
     public let drawableWidth: Int
@@ -551,6 +589,11 @@ public struct BenchmarkReport: Codable, Sendable {
     public let steadyStateMemoryGrowthMB: Double
     public let submittedFrames: Int
     public let decodedFrames: Int
+    public let differentSizeFrames: Int?
+    public let rendererQueueDrops: Int?
+    public let unavailableDrawableDrops: Int?
+    public let metalSubmissions: Int?
+    public let gpuCompletions: Int?
     public let presentedFrames: Int
     public let droppedFrames: Int
     public let referenceFrameDrops: Int

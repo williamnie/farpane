@@ -360,7 +360,7 @@
 
     #[test]
     fn requests_capture_headroom_for_native_decoder() {
-        let message = native_stream_configuration_message(native_stream_fps(false));
+        let message = native_stream_configuration_message(native_stream_fps(false, false, None));
         let Some(message::Union::Misc(misc)) = message.union else {
             panic!("native stream configuration must be a Misc message");
         };
@@ -368,7 +368,15 @@
             panic!("native stream configuration must carry an OptionMessage");
         };
         assert_eq!(option.custom_fps, 36);
-        assert_eq!(native_stream_fps(true), 38);
+        assert_eq!(native_stream_fps(false, true, None), 60);
+        assert_eq!(native_stream_fps(false, true, Some("30")), 30);
+        assert_eq!(native_stream_fps(true, true, None), 38);
+        assert_eq!(native_stream_fps(true, false, None), 38);
+        for relay in [false, true] {
+            assert_eq!(native_stream_fps(relay, false, Some("60")), 60);
+            assert_eq!(native_stream_fps(relay, false, Some("30")), 30);
+            assert_eq!(native_stream_fps(relay, false, Some("120")), native_stream_fps(relay, false, None));
+        }
     }
 
     #[test]

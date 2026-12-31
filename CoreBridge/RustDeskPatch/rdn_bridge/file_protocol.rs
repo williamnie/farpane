@@ -4,9 +4,8 @@ fn native_stream_configuration_message(custom_fps: i32) -> Message {
         // The native bridge consumes encoded frames before RustDesk creates its
         // decoder thread, so upstream fps_control has no decode rate from which
         // to publish an automatic cap. The Swift/VideoToolbox path is validated
-        // for the normal desktop maximum and reports its own backpressure. A
-        // 36 FPS capture ceiling leaves scheduling headroom for a 30 Hz source;
-        // the host still only emits frames when the display content changes.
+        // hardware decoding and reports its own backpressure. The request
+        // is a ceiling. Host QoS and display activity determine actual FPS.
         custom_fps,
         ..Default::default()
     });

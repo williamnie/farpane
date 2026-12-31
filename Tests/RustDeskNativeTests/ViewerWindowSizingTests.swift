@@ -89,6 +89,20 @@ final class ViewerWindowSizingTests: XCTestCase {
         return (chrome, window)
     }
 
+    @MainActor func testFullscreenUsesWholeVideoAreaAndRestoresWindowedToolbar() async {
+        let (chrome, window) = makeViewer(automaticallySizesWindow: false)
+        defer { window.contentView = nil }
+        chrome.layoutSubtreeIfNeeded()
+        let windowed = chrome.videoView.frame
+        XCTAssertLessThan(windowed.height, chrome.bounds.height)
+        chrome.updateVideoLayout(fullscreen: true)
+        chrome.layoutSubtreeIfNeeded()
+        XCTAssertEqual(chrome.videoView.frame, chrome.bounds)
+        chrome.updateVideoLayout(fullscreen: false)
+        chrome.layoutSubtreeIfNeeded()
+        XCTAssertEqual(chrome.videoView.frame, windowed)
+    }
+
     @MainActor private func assertVideoFits(
         _ chrome: ViewerChromeView, window: NSWindow, aspect: CGFloat,
         file: StaticString = #filePath, line: UInt = #line

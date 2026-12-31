@@ -20,6 +20,42 @@ private final class TestMonotonicClock: @unchecked Sendable {
 }
 
 final class PipelineMetricsTests: XCTestCase {
+    func testLiveReportUsesReceivedCodec() {
+        let metrics = PipelineMetrics(
+            inputWidth: 0, inputHeight: 0, inputFPS: 60, selectedGPU: "test",
+            source: "rustdesk-live")
+        XCTAssertEqual(metrics.snapshot().codec, "unknown")
+        for (index, codec) in ["h264", "h264", "h265"].enumerated() {
+            metrics.recordEncodedPacket(
+                codec: codec, format: "annex-b", byteCount: 16, sequence: UInt64(index),
+                timestampUS: 0, isKeyframe: true, containsVPS: false, containsSPS: true,
+                containsPPS: true, width: 2560, height: 1440)
+            XCTAssertEqual(metrics.snapshot().codec, index < 2 ? "h264" : "mixed")
+        }
+    }
+
+    func testGPUCompletionDoesNotCountAsPresentation() {
+        let metrics = PipelineMetrics(
+            inputWidth: 1920, inputHeight: 1080, inputFPS: 60, selectedGPU: "test")
+        metrics.recordDecodedDimensions(width: 1920, height: 1080)
+        metrics.recordDecodedDimensions(width: 1280, height: 720)
+        metrics.recordDecodedDimensions(width: 1920, height: 1080)
+        metrics.recordRendererQueueDrops(2)
+        metrics.recordUnavailableDrawableDrop()
+        metrics.recordMetalSubmission()
+        metrics.recordGPUCompletion(milliseconds: 2)
+        let completed = metrics.snapshot()
+        XCTAssertEqual(completed.differentSizeFrames, 1)
+        XCTAssertEqual(completed.droppedFrames, 3)
+        XCTAssertEqual(completed.metalSubmissions, 1)
+        XCTAssertEqual(completed.gpuCompletions, 1)
+        XCTAssertEqual(completed.presentedFrames, 0)
+        XCTAssertFalse(metrics.hudSnapshot().hasPresentationTimestamp)
+        metrics.recordPresented()
+        XCTAssertTrue(metrics.hudSnapshot().hasPresentationTimestamp)
+        XCTAssertEqual(metrics.snapshot().presentedFrames, 1)
+    }
+
     func testViewerDiagnosticsDistinguishReceiveStallFromPresentationStall() {
         let clock = TestMonotonicClock()
         let metrics = PipelineMetrics(
@@ -33,7 +69,7 @@ final class PipelineMetricsTests: XCTestCase {
             codec: "h265", format: "annex-b", byteCount: 128, sequence: 1, timestampUS: 1,
             isKeyframe: true, containsVPS: true, containsSPS: true, containsPPS: true, width: 3840,
             height: 2160)
-        metrics.recordPresented(milliseconds: 1)
+        metrics.recordPresented()
         metrics.recordCoreMetrics(remoteFPS: 30, networkDelayMS: 100, targetBitrate: 2_000_000)
         clock.advance(seconds: 6)
         var value = metrics.viewerDiagnosticSnapshot()
@@ -75,7 +111,7 @@ final class PipelineMetricsTests: XCTestCase {
                 codec: "h265", format: "annex-b", byteCount: 128, sequence: UInt64(index),
                 timestampUS: UInt64(index + 1), isKeyframe: index == 0, containsVPS: index == 0,
                 containsSPS: index == 0, containsPPS: index == 0, width: 3840, height: 2160)
-            metrics.recordPresented(milliseconds: 1)
+            metrics.recordPresented()
             if index < 2 { clock.advance(seconds: 0.5) }
         }
         metrics.recordSubmitted(queueDepth: 2)
@@ -133,7 +169,7 @@ final class PipelineMetricsTests: XCTestCase {
         XCTAssertGreaterThan(report.maxPresentationStalenessWhileReceivingMS, 0)
         XCTAssertGreaterThan(report.finalEncodedToPresentationStalenessMS, 0)
 
-        metrics.recordPresented(milliseconds: 1)
+        metrics.recordPresented()
         let presentedReport = metrics.snapshot(durationOverride: 2)
         XCTAssertEqual(presentedReport.finalEncodedToPresentationStalenessMS, 0)
         XCTAssertNotNil(presentedReport.firstPresentationMonotonicNanoseconds)
@@ -144,9 +180,9 @@ final class PipelineMetricsTests: XCTestCase {
         let metrics = PipelineMetrics(
             inputWidth: 0, inputHeight: 0, inputFPS: 30, selectedGPU: "test-gpu")
 
-        metrics.recordPresented(milliseconds: 1)
+        metrics.recordPresented()
         Thread.sleep(forTimeInterval: 0.02)
-        metrics.recordPresented(milliseconds: 1)
+        metrics.recordPresented()
 
         let report = metrics.snapshot(durationOverride: 1)
         XCTAssertEqual(report.endToEndPresentedFPS, 2)
@@ -181,9 +217,9 @@ final class PipelineMetricsTests: XCTestCase {
         metrics.recordKeyframeRequest()
         metrics.recordRendererQueueDepth(1)
         metrics.recordRendererQueueDepth(2)
-        metrics.recordPresented(milliseconds: 1)
+        metrics.recordPresented()
         Thread.sleep(forTimeInterval: 0.002)
-        metrics.recordPresented(milliseconds: 1)
+        metrics.recordPresented()
 
         let report = metrics.snapshot(durationOverride: 1)
         XCTAssertEqual(report.decodeErrors, 1)

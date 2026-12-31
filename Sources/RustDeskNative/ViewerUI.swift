@@ -309,12 +309,14 @@ final class ViewerChromeView: NSView {
     }
 
     func updateHUD(_ value: PipelineHUDSnapshot) {
+        let presentation =
+            value.hasPresentationTimestamp ? String(format: "%.1f FPS", value.presentedFPS) : "—"
         hudLabel.stringValue = String(
             format:
-                "远端 %dx%d  →  本地 %dx%d\n接收 %.1f FPS  呈现 %.1f FPS  延迟 %d ms\n解码 %.2f ms  呈现 %.2f ms  累计丢帧 %d\n当前队列 %d/%d  CPU %.1f%%  内存 %.1f MB\n输入 %d  拒绝 %d",
+                "远端 %dx%d  →  本地 %dx%d\n接收 %.1f FPS  呈现 %@  延迟 %d ms\n解码 %.2f ms  渲染 %.2f ms  累计丢帧 %d\n当前队列 %d/%d  CPU %.1f%%  内存 %.1f MB\n输入 %d  拒绝 %d",
             value.remoteWidth, value.remoteHeight, value.drawableWidth, value.drawableHeight,
-            value.encodedFPS, value.presentedFPS, value.networkDelayMS, value.decodeMS,
-            value.renderMS, value.droppedFrames, value.decoderQueueDepth, value.rendererQueueDepth,
+            value.encodedFPS, presentation, value.networkDelayMS, value.decodeMS, value.renderMS,
+            value.droppedFrames, value.decoderQueueDepth, value.rendererQueueDepth,
             value.cpuPercent, value.residentMB, value.inputEvents, value.inputRejectedEvents)
         needsLayout = true
     }
@@ -555,10 +557,7 @@ final class ViewerChromeView: NSView {
             size: size, within: safeAreaRect)
         controlPosition = ViewerHUDPlacement.position(for: origin, size: size, within: safeAreaRect)
         positionControl(origin)
-        if collapsedVideoTop.isActive {
-            collapsedVideoTop.isActive = false
-            floatingVideoTop.isActive = true
-        }
+        updateVideoLayout(fullscreen: window?.styleMask.contains(.fullScreen) == true)
     }
 
     private func scheduleCollapse() {
@@ -572,7 +571,17 @@ final class ViewerChromeView: NSView {
     private func updateHUDButtonTitle() { hudButton.title = hudVisible ? "隐藏 HUD" : "显示 HUD" }
 
     private func updateFullscreenTitle() {
-        fullscreenButton.title = window?.styleMask.contains(.fullScreen) == true ? "退出全屏" : "全屏"
+        let fullscreen = window?.styleMask.contains(.fullScreen) == true
+        fullscreenButton.title = fullscreen ? "退出全屏" : "全屏"
+        updateVideoLayout(fullscreen: fullscreen)
+    }
+
+    func updateVideoLayout(fullscreen: Bool) {
+        // 全屏时工具条悬浮，避免将原生 4K 画面缩小到工具条下方。
+        let floating = fullscreen || controlPosition != nil
+        guard floating != floatingVideoTop.isActive else { return }
+        (floating ? collapsedVideoTop : floatingVideoTop)?.isActive = false
+        (floating ? floatingVideoTop : collapsedVideoTop)?.isActive = true
     }
 
     @objc private func expandControls() {

@@ -253,6 +253,10 @@
     {
       "path": "Linux/patches/0047-native-ibus-committed-text.patch",
       "sha256": "c744e0be605b62e65f62393f1592d19974c0c81adaf0ed25b07df696a1fc50f6"
+    },
+    {
+      "path": "Linux/patches/0048-linux-gpu-capture-cadence.patch",
+      "sha256": "9fbaef2408f7caac61fe34ad9d808367ecc30c8aef02a3d5e2c7e6d69ce9e7c8"
     }
   ],
   "hwcodec_externals": {
@@ -311,12 +315,12 @@
     {
       "path": "Linux/src/gpu_capture.rs",
       "target": "src/server/linux_gpu_capture.rs",
-      "sha256": "5f62ffb8b569bc4a42943a51f70b465757c04f31352a3398c995dc05d785106c"
+      "sha256": "93969cde641aa0740971bbabf749576ee6e6cc4f776cd73c81dab8290c3555ff"
     },
     {
       "path": "Linux/src/gpu_host.rs",
       "target": "src/server/linux_gpu_host.rs",
-      "sha256": "4b62cf55860f29914ef2bdbb6619afa1315fe4ed957d1bde1dd7e0256d1fe86d"
+      "sha256": "7e20958ff817002e42ea6edfe1d97eb76f18bca917f6a0161629b9b1b97e679d"
     },
     {
       "path": "Linux/src/gpu_status.rs",
@@ -451,12 +455,12 @@
     {
       "path": "Linux/native/file_host.rs",
       "target": "src/farpane_native/file_host.rs",
-      "sha256": "e4b9f04ac7ae065e48838047ceb4412087b322de89ebf65149f238199b646ced"
+      "sha256": "67e7f92f1dd2ea9d0b3c72ebcbe0e91bd243adb95dd8a1542820507eac829ccf"
     },
     {
       "path": "Linux/native/file_viewer.rs",
       "target": "src/farpane_native/file_viewer.rs",
-      "sha256": "04f78d4545b4fbaae95ae755fd9e5b7ef2a49e2f102217dfbbc981a8def36a05"
+      "sha256": "0dbca2868c53df0c3e0af8a1d3c8da6131a12a6eed601deb7b63089c329415fc"
     },
     {
       "path": "Linux/native/desktop.rs",

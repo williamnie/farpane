@@ -1,8 +1,8 @@
 #!/bin/zsh
 set -euo pipefail
 
-if (( $# != 7 )); then
-  print -u2 "usage: $0 APP_OR_EXECUTABLE FIXTURE WIDTH HEIGHT DURATION GPU OUTPUT_PREFIX"
+if (( $# != 7 && $# != 8 )); then
+  print -u2 "usage: $0 APP_OR_EXECUTABLE FIXTURE WIDTH HEIGHT DURATION GPU OUTPUT_PREFIX [30|60]"
   exit 2
 fi
 
@@ -13,6 +13,11 @@ height=$4
 duration=$5
 gpu=$6
 prefix=$7
+fps=${8:-30}
+case "$fps" in
+  30|60) ;;
+  *) print -u2 "fixture FPS must be 30 or 60"; exit 2 ;;
+esac
 sample_interval=1
 
 if [[ -d "$app_input" ]]; then
@@ -37,7 +42,7 @@ print 'elapsed_seconds,app_cpu_percent,app_rss_kb,vtdecoder_cpu_percent,vtdecode
 
 SECONDS=0
 "$executable" \
-  --fixture "$fixture" --width "$width" --height "$height" --fps 30 \
+  --fixture "$fixture" --width "$width" --height "$height" --fps "$fps" \
   --duration "$duration" --gpu "$gpu" --fullscreen true --output "$json" > "$log" 2>&1 &
 app_pid=$!
 
@@ -67,12 +72,13 @@ fi
 
 actual_width=$(plutil -extract observedWidth raw "$json")
 actual_height=$(plutil -extract observedHeight raw "$json")
+different_sizes=$(plutil -extract differentSizeFrames raw "$json")
 decode_errors=$(plutil -extract decodeErrors raw "$json")
 non_nv12=$(plutil -extract nonNV12Frames raw "$json")
 missing_iosurface=$(plutil -extract missingIOSurfaceFrames raw "$json")
 hardware_decode=$(plutil -extract hardwareDecodeActive raw "$json")
 if [[ "$actual_width" != "$width" || "$actual_height" != "$height" ||
-      "$decode_errors" != 0 || "$non_nv12" != 0 || "$missing_iosurface" != 0 ||
+      "$different_sizes" != 0 || "$decode_errors" != 0 || "$non_nv12" != 0 || "$missing_iosurface" != 0 ||
       "$hardware_decode" != true ]]; then
   print -u2 "pipeline invariant failed: expected=${width}x${height} actual=${actual_width}x${actual_height} errors=$decode_errors non_nv12=$non_nv12 missing_iosurface=$missing_iosurface hardware=$hardware_decode"
   exit 1

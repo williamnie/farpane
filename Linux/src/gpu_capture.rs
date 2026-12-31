@@ -89,7 +89,7 @@ fn take_frame(shared: &SharedGpu, timeout: Duration) -> io::Result<LinuxGpuFrame
     }
 }
 
-pub(crate) fn capture(eligible: Eligibility, generation: u64, failure: Failure)
+pub(crate) fn capture(eligible: Eligibility, generation: u64, failure: Failure, capture_fps: u32)
     -> ResultType<(super::super::video_service::CapturerInfo, Descriptor)> {
     let shared = Arc::new(SharedGpu {
         slot: Mutex::new(Slot::default()), cv: Condvar::new(), stop: AtomicBool::new(false), failure,
@@ -100,7 +100,7 @@ pub(crate) fn capture(eligible: Eligibility, generation: u64, failure: Failure)
     std::thread::Builder::new().name("farpane-drm-recv".into()).spawn(move || {
         let result = tokio::runtime::Builder::new_current_thread().enable_all().build()
             .map_err(hbb_common::anyhow::Error::from)
-            .and_then(|runtime| runtime.block_on(receive(&eligible, generation, &shared)));
+            .and_then(|runtime| runtime.block_on(receive(&eligible, generation, &shared, capture_fps)));
         if let Err(error) = result {
             let reason = error.to_string();
             let mut failure = shared.failure.lock().unwrap();
@@ -138,18 +138,40 @@ fn frame_descriptor(desc: &DmabufDesc, fd: &OwnedFd, info: &DrmDisplayInfo) -> R
         modifier: desc.modifier })
 }
 
-async fn receive(eligible: &Eligibility, generation: u64, shared: &Arc<SharedGpu>) -> ResultType<()> {
+fn same_display(displays: &[DrmDisplayInfo], expected: &DrmDisplayInfo) -> bool {
+    displays == std::slice::from_ref(expected)
+}
+
+#[cfg(test)]
+#[test]
+fn only_identical_single_display_refresh_keeps_gpu_capture() {
+    let display = DrmDisplayInfo {
+        name: "Virtual-1".into(), device: "card1".into(), render_node: "renderD128".into(),
+        crtc_id: 1, x: 0, y: 0, width: 3840, height: 2160, active: true,
+    };
+    assert!(same_display(std::slice::from_ref(&display), &display));
+    assert!(!same_display(&[], &display));
+    assert!(!same_display(&[display.clone(), display.clone()], &display));
+    let mut changed = display.clone();
+    changed.width = 2560;
+    assert!(!same_display(&[changed], &display));
+    let mut replaced = display.clone();
+    replaced.crtc_id += 1;
+    assert!(!same_display(&[replaced], &display));
+}
+
+async fn receive(eligible: &Eligibility, generation: u64, shared: &Arc<SharedGpu>, capture_fps: u32) -> ResultType<()> {
     let mut conn = connect_drm(DRM_CONNECT_TIMEOUT_MS).await?;
     let displays = match conn.recv_msg_timeout2(DISPLAY_LIST_TIMEOUT_MS).await {
         Some(Ok((Data::DrmDisplayList(displays), _))) => displays,
         _ => bail!("GPU DRM handshake failed"),
     };
-    if displays.len() != 1 || displays[0] != eligible.info {
+    if !same_display(&displays, &eligible.info) {
         swap_available_displays(displays);
         scrap::wayland::display::clear_wayland_displays_cache();
         bail!("GPU display identity changed during handshake");
     }
-    conn.send_msg(&Data::DrmStart { display: 0, need_cpu: false }, None).await?;
+    conn.send_msg(&Data::DrmStart { display: 0, need_cpu: false, capture_fps }, None).await?;
     let (ack, mut credits) = tokio::sync::mpsc::channel::<()>(2);
     let epoch = next_cursor_epoch();
     struct CursorEpoch(u64);
@@ -210,6 +232,8 @@ async fn receive(eligible: &Eligibility, generation: u64, shared: &Arc<SharedGpu
                     hotx, hoty, hot_measured, raw, 0);
             }
             Data::DrmDisplaysChanged(displays) => {
+                // 登录时直接枚举比后台缓存快。缓存追上同一块屏时，不能把它记为 GPU 故障。
+                if same_display(&displays, &eligible.info) { continue; }
                 swap_available_displays(displays);
                 scrap::wayland::display::clear_wayland_displays_cache();
                 bail!("GPU display topology changed; rebuilding paired backend");

@@ -3,12 +3,14 @@ import MetalKit
 
 private struct MotionUniforms {
     var phase: Float
+    var sequence: UInt32
     var aspect: Float
 }
 
 private final class MotionRenderer: NSObject, MTKViewDelegate {
     private let commandQueue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
+    private var sequence: UInt32 = 0
     private let start = CACurrentMediaTime()
 
     init?(view: MTKView) {
@@ -51,6 +53,7 @@ private final class MotionRenderer: NSObject, MTKViewDelegate {
         let height = max(1, Float(view.drawableSize.height))
         var uniforms = MotionUniforms(
             phase: Float(CACurrentMediaTime() - start),
+            sequence: sequence,
             aspect: width / height
         )
         encoder.setRenderPipelineState(pipeline)
@@ -63,6 +66,7 @@ private final class MotionRenderer: NSObject, MTKViewDelegate {
         encoder.endEncoding()
         commandBuffer.present(drawable)
         commandBuffer.commit()
+        sequence &+= 1
     }
 
     private static let shaderSource = """
@@ -76,6 +80,7 @@ private final class MotionRenderer: NSObject, MTKViewDelegate {
 
     struct MotionUniforms {
         float phase;
+        uint sequence;
         float aspect;
     };
 
@@ -94,6 +99,11 @@ private final class MotionRenderer: NSObject, MTKViewDelegate {
     fragment float4 motionFragment(VertexOut in [[stage_in]],
                                    constant MotionUniforms &uniforms [[buffer(0)]]) {
         float2 uv = in.uv;
+        if (uv.y < 0.1) {
+            uint bit = min(uint(uv.x * 16.0), 15u);
+            float level = float((uniforms.sequence >> bit) & 1u);
+            return float4(level, level, level, 1.0);
+        }
         float verticalCenter = fract(uniforms.phase * 0.22) * 1.3 - 0.15;
         float horizontalCenter = fract(uniforms.phase * 0.16) * 1.3 - 0.15;
         float verticalBar = 1.0 - step(0.075, abs(uv.x - verticalCenter));
@@ -134,7 +144,7 @@ private final class MotionDelegate: NSObject, NSApplicationDelegate {
 
         let view = MTKView(frame: screen.frame, device: device)
         view.colorPixelFormat = .bgra8Unorm
-        view.preferredFramesPerSecond = 30
+        view.preferredFramesPerSecond = CommandLine.arguments.dropFirst(2).first == "60" ? 60 : 30
         view.enableSetNeedsDisplay = false
         view.isPaused = false
         view.framebufferOnly = true

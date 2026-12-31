@@ -36,6 +36,8 @@ public final class MetalVideoRenderer: NSObject, MTKViewDelegate, @unchecked Sen
     private var pendingFrames: [CVPixelBuffer] = []
     private static let maximumPendingFrames = 2
     private let metrics: PipelineMetrics
+    private weak var renderView: MTKView?
+    private var drawScheduled = false
     private var frameInFlight = false
 
     public let deviceName: String
@@ -92,12 +94,9 @@ public final class MetalVideoRenderer: NSObject, MTKViewDelegate, @unchecked Sen
         view.colorPixelFormat = .bgra8Unorm
         view.framebufferOnly = true
         view.enableSetNeedsDisplay = false
-        view.isPaused = false
-        // Poll at the local 60 Hz cadence so a bursty relay stream can consume
-        // every decoded frame without increasing the bounded two-frame queue.
-        // The remote capture target remains 30 Hz; draws with no frame return
-        // before acquiring a drawable below.
-        view.preferredFramesPerSecond = 60
+        // 按解码帧触发，避免副屏的 60 Hz 视频被主屏的 30 Hz 定时器限速。
+        view.isPaused = true
+        renderView = view
         view.delegate = self
     }
 
@@ -114,12 +113,25 @@ public final class MetalVideoRenderer: NSObject, MTKViewDelegate, @unchecked Sen
         frameLock.lock()
         if pendingFrames.count >= Self.maximumPendingFrames {
             pendingFrames.removeFirst()
-            metrics.recordDrop()
+            metrics.recordRendererQueueDrops(1)
         }
         pendingFrames.append(pixelBuffer)
-        let queueDepth = pendingFrames.count
+        metrics.recordRendererQueueDepth(pendingFrames.count)
+        scheduleDrawLocked()
         frameLock.unlock()
-        metrics.recordRendererQueueDepth(queueDepth)
+    }
+
+    // 仅持锁调用。主线程最多排一个绘制任务，GPU 完成后再消费最新帧。
+    private func scheduleDrawLocked() {
+        guard !drawScheduled, !frameInFlight, !pendingFrames.isEmpty else { return }
+        drawScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.frameLock.lock()
+            self.drawScheduled = false
+            self.frameLock.unlock()
+            self.renderView?.draw()
+        }
     }
 
     public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
@@ -134,15 +146,15 @@ public final class MetalVideoRenderer: NSObject, MTKViewDelegate, @unchecked Sen
         let pixelBuffer = pendingFrames.removeLast()
         pendingFrames.removeAll(keepingCapacity: true)
         frameInFlight = true
-        frameLock.unlock()
-        if staleFrameCount > 0 { for _ in 0..<staleFrameCount { metrics.recordDrop() } }
         metrics.recordRendererQueueDepth(0)
+        frameLock.unlock()
+        if staleFrameCount > 0 { metrics.recordRendererQueueDrops(staleFrameCount) }
 
         guard let cache = textureCache, let descriptor = view.currentRenderPassDescriptor,
             let drawable = view.currentDrawable
         else {
             finishFrame()
-            metrics.recordDrop()
+            metrics.recordUnavailableDrawableDrop()
             return
         }
 
@@ -184,6 +196,11 @@ public final class MetalVideoRenderer: NSObject, MTKViewDelegate, @unchecked Sen
         encoder.setFragmentTexture(uvTexture, index: 1)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
+        drawable.addPresentedHandler { [metrics] frame in
+            if frame.presentedTime > 0 {
+                metrics.recordPresented(at: UInt64(frame.presentedTime * 1_000_000_000))
+            }
+        }
         commandBuffer.present(drawable)
 
         let submitted = DispatchTime.now().uptimeNanoseconds
@@ -191,9 +208,10 @@ public final class MetalVideoRenderer: NSObject, MTKViewDelegate, @unchecked Sen
             // Capturing these objects retains the IOSurface-backed frame until GPU completion.
             withExtendedLifetime((pixelBuffer, yRef, uvRef)) {}
             let milliseconds = Double(DispatchTime.now().uptimeNanoseconds - submitted) / 1_000_000
-            metrics.recordPresented(milliseconds: milliseconds)
+            metrics.recordGPUCompletion(milliseconds: milliseconds)
             finishFrame()
         }
+        metrics.recordMetalSubmission()
         commandBuffer.commit()
         CVMetalTextureCacheFlush(cache, 0)
     }
@@ -201,6 +219,7 @@ public final class MetalVideoRenderer: NSObject, MTKViewDelegate, @unchecked Sen
     private func finishFrame() {
         frameLock.lock()
         frameInFlight = false
+        scheduleDrawLocked()
         frameLock.unlock()
     }
 

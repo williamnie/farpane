@@ -92,7 +92,16 @@ fn housekeeping_message() -> Message {
     message
 }
 
-fn native_stream_fps(force_relay: bool) -> i32 {
+fn native_stream_fps(force_relay: bool, direct_linux: bool, requested: Option<&str>) -> i32 {
+    match requested {
+        Some("60") => return 60,
+        Some("30") => return 30,
+        _ => {}
+    }
+    // 仅已确认的 Linux 直连自动提到 60，保留中继及其他平台的原有预算。
+    if direct_linux && !force_relay {
+        return 60;
+    }
     // RustDesk's own adaptive controller leaves more scheduling margin on a
     // relay (4/5 of decoder rate) than on a direct connection (9/10).
     if force_relay {

@@ -324,7 +324,8 @@ pub unsafe extern "C" fn rdn_client_connect(
     } else {
         let housekeeping_session = session.clone();
         let housekeeping_shared = client.shared.clone();
-        let custom_fps = native_stream_fps((*config).force_relay);
+        let force_relay = (*config).force_relay;
+        let requested_fps = std::env::var("FARPANE_REQUEST_FPS").ok();
         Some(std::thread::spawn(move || {
             let mut ticks = 0;
             let mut configuration_sent = false;
@@ -333,7 +334,14 @@ pub unsafe extern "C" fn rdn_client_connect(
                 if !housekeeping_shared.active.load(Ordering::Acquire) {
                     break;
                 }
-                if !configuration_sent {
+                // 发送队列在认证前就已就绪，此时对端会丢弃视频配置。
+                if !configuration_sent && housekeeping_shared.authenticated.load(Ordering::Acquire) {
+                    let direct_linux = {
+                        let login = housekeeping_session.lc.read().unwrap();
+                        login.direct == Some(true) && login.info.platform.eq_ignore_ascii_case("linux")
+                    };
+                    let custom_fps =
+                        native_stream_fps(force_relay, direct_linux, requested_fps.as_deref());
                     if let Some(sender) = housekeeping_session.sender.read().unwrap().as_ref() {
                         if sender
                             .send(Data::Message(native_stream_configuration_message(
@@ -343,6 +351,7 @@ pub unsafe extern "C" fn rdn_client_connect(
                         {
                             break;
                         }
+                        eprintln!("FARPANE_STREAM_REQUEST fps={}", custom_fps);
                         configuration_sent = true;
                     }
                 }

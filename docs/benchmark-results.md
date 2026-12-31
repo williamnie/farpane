@@ -239,3 +239,39 @@ This is deliberately reported as composite evidence, not as a retroactive pass
 of the failed fixed-resolution single-run gate. The verified artifacts are under
 `Evidence/IntelMBP/2026-08-03/Productization/`; the independent accepted Phase 3
 4096x2304 30-minute baseline remains unchanged.
+
+## Repeating the 60 FPS comparison
+
+Generate the fixed-size local inputs with
+`FARPANE_FIXTURE_DIR=/tmp/farpane-fixtures Scripts/generate-fixtures.sh fps-matrix`.
+Set `FARPANE_FIXTURE_ENCODER=libx265` for offline software fixture generation.
+Run `Scripts/benchmark-mbp.sh APP FIXTURE WIDTH HEIGHT DURATION GPU OUTPUT_PREFIX FPS`
+in order at 1920×1080/60, 2560×1440/60, 3840×2160/30 and 3840×2160/60.
+This measures local decode and render. Check the metadata for source chroma,
+the JSON for decoded dimensions and the CSV for Viewer process CPU/RSS.
+
+For two-machine runs use a wired connection, a host display already at the
+target pixel dimensions and `Scripts/run-phase2-motion.sh 180 60` on the host.
+Its 16 black/white cells encode the draw sequence modulo 65536, least
+significant bit on the left. Compare successive remote images for repeated
+or skipped codes, excluding the independent cursor. Use 30 for the 30 Hz run.
+Launch the live Viewer with its rebuilt core through the existing live benchmark
+and set `FARPANE_REQUEST_FPS=60` (or 30) in that process. The bridge logs the
+queued option as `FARPANE_STREAM_REQUEST`. Unset it for the default policy.
+For a direct Linux connection, the default now requests 60 FPS after login.
+The live report uses inputFPS 0 for automatic negotiation. Check the actual
+request and the host logs. The HEVC-only live acceptance gate does not cover
+Linux H.264. See [Linux 4K60 measurements](4k60-resource-acceptance.md) for
+the Linux motion source, resource counters and display limits.
+
+For a macOS host use the media diagnostics for captureTargetFPS, captureAppliedFPS,
+capture callbacks, encoder pressure and output queue depth. Collect the Host
+performance sampler alongside the Viewer CSV. Compare equal steady intervals.
+
+For new Viewer reports, metalSubmissions counts render commands, gpuCompletions
+counts completed callbacks, and presentedFrames counts drawables with a positive
+Metal presentation timestamp. Render latency still measures GPU completion.
+Historical reports without metalSubmissions counted GPU completions under
+presentedFrames. Check differentSizeFrames is zero before accepting a fixed
+resolution. Compare rendererQueueDrops, unavailableDrawableDrops, decodeErrors
+and backpressureWaits to localize losses.

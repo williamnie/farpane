@@ -37,7 +37,7 @@ impl Run {
     }
     pub(super) fn changed(&self, config: &Option<Selection>, spf: Duration) -> bool {
         self.monitor && (self.enabled != (Config::get_option(ENABLE) == "Y") || self.retry != Config::get_option(RETRY) ||
-            config.as_ref().is_some_and(|c| c.fps != 0 && c.fps != fps(spf)))
+            config.as_ref().is_some_and(|c| c.fps != fps(spf)))
     }
     pub(super) fn select(&self, source: VideoSource, index: usize)
         -> Option<(CapturerInfo, Selection)> {
@@ -67,9 +67,10 @@ impl Run {
         }
         let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
         let node = eligible.info.render_node.clone();
-        match super::super::drm_capturer::gpu::capture(eligible, generation, failure.clone()) {
+        let capture_fps = VIDEO_QOS.lock().unwrap().fps();
+        match super::super::drm_capturer::gpu::capture(eligible, generation, failure.clone(), capture_fps) {
             Ok((capturer, descriptor)) => Some((capturer, Selection {
-                descriptor, node, generation, failure, fps: 0,
+                descriptor, node, generation, failure, fps: capture_fps,
             })),
             Err(error) => {
                 log::warn!("GPU capture declined; paired CPU fallback: {error}");
@@ -122,7 +123,7 @@ pub(super) struct Selection {
 fn fps(spf: Duration) -> u32 { (1.0 / spf.as_secs_f64()).round().clamp(1.0, 120.0) as u32 }
 
 impl Selection {
-    pub(super) fn prepare(&mut self, spf: Duration) { self.fps = fps(spf); }
+    pub(super) fn capture_paced(&self) -> bool { self.fps > 38 }
 
     pub(super) fn setup(&self, quality: f32, record: bool, record_incoming: bool, index: usize)
         -> ResultType<(Encoder, EncoderCfg, CodecFormat, bool, Arc<Mutex<Option<Recorder>>>)> {
